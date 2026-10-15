@@ -962,7 +962,8 @@ class Settings(BaseSettings):
     # Operator allow-list for self-hosted installs whose tools live on internal DNS names. Comma-separated
     # exact hostnames or `*.suffix` wildcards (`TREG_PROXY_SSRF_ALLOW_HOSTS=*.int.example.com`). A match skips
     # the public-address requirement at registration and at call time; link-local/cloud-metadata, loopback and
-    # unspecified addresses stay refused. Empty (default) = behaviour unchanged.
+    # unspecified addresses, known metadata endpoints and reserved space (incl. NAT64) stay refused, so a
+    # localhost sidecar cannot be enabled this way. Applies to tool registration and calls only, not webhooks. Empty (default) = behaviour unchanged.
     proxy_ssrf_allow_hosts: str = ""
 
     # The archive's rollout switch (see treg/archive.py): "off" (default) | "shadow" (record +
