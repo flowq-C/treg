@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from urllib.parse import urlsplit
 
 _log = logging.getLogger(__name__)
+logger = _log
 
 
 def _is_public_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
@@ -30,8 +31,11 @@ def parse_allow_hosts(raw: str) -> tuple[str, ...]:
         if e.startswith("*."):
             if len(e) > 2 and "*" not in e[1:]:
                 out.append(e)
+                continue
         elif "*" not in e:
             out.append(e)
+            continue
+        logger.warning("ssrf allow-list: dropped malformed entry %r (fail-closed)", e)
     return tuple(out)
 
 
@@ -70,6 +74,12 @@ def host_allowed(host: str, allow_hosts: tuple[str, ...]) -> bool:
 _METADATA_IPS = frozenset(ipaddress.ip_address(a) for a in ("100.100.100.200", "192.0.0.192", "fd00:ec2::254"))
 
 
+# Special-purpose ranges that no legitimate internal tool host lives in (RFC 6890 / 3068 / 5737 / 2544 / 3849).
+_SPECIAL_NETS = tuple(ipaddress.ip_network(n) for n in (
+    "0.0.0.0/8", "192.0.0.0/24", "192.0.2.0/24", "192.88.99.0/24", "198.18.0.0/15",
+    "198.51.100.0/24", "203.0.113.0/24", "2001:db8::/32", "100::/64"))
+
+
 def _always_blocked(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
     """Never reachable, even for an allow-listed host: cloud metadata (link-local and the known
     non-link-local endpoints), loopback, unspecified, multicast, and reserved space (which includes the
@@ -77,7 +87,8 @@ def _always_blocked(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
     if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped:
         ip = ip.ipv4_mapped
     return (ip.is_link_local or ip.is_loopback or ip.is_unspecified or ip.is_multicast
-            or ip.is_reserved or ip in _METADATA_IPS)
+            or ip.is_reserved or ip in _METADATA_IPS
+            or any(ip.version == n.version and ip in n for n in _SPECIAL_NETS))
 
 
 def safe_webhook_url(url: str | None, allow_hosts: tuple[str, ...] = (), *, fold_trailing_dot: bool = True) -> bool:
@@ -121,6 +132,7 @@ def host_is_public(host: str, allow_hosts: tuple[str, ...] = ()) -> bool:
     if not host:
         return False
     allowed = host_allowed(host, allow_hosts)
+    used_allow_list = False
     try:
         infos = socket.getaddrinfo(host, None)
     except OSError:
@@ -133,8 +145,12 @@ def host_is_public(host: str, allow_hosts: tuple[str, ...] = ()) -> bool:
         if allowed:
             if _always_blocked(ip):
                 return False
+            if not _is_public_ip(ip):
+                used_allow_list = True
         elif not _is_public_ip(ip):
             return False
+    if used_allow_list:
+        logger.info("ssrf allow-list: %s resolves to a non-public address and is allowed by the operator allow-list", host)
     return True
 
 

@@ -964,6 +964,7 @@ class Settings(BaseSettings):
     # the public-address requirement at registration and at call time; link-local/cloud-metadata, loopback and
     # unspecified addresses, known metadata endpoints and reserved space (incl. NAT64) stay refused, so a
     # localhost sidecar cannot be enabled this way. Applies to tool registration and calls only, not webhooks. Empty (default) = behaviour unchanged.
+    # Global for the whole instance, so for single-operator deployments only (not a per-org setting). Use of the list is logged at INFO, dropped entries at WARNING.
     proxy_ssrf_allow_hosts: str = ""
 
     # The archive's rollout switch (see treg/archive.py): "off" (default) | "shadow" (record +
