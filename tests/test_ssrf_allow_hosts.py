@@ -99,3 +99,46 @@ async def test_registration_endpoint_internal_suffix(clients, monkeypatch):
     assert (await clients.post("/tools", json=body)).status_code == 422
     monkeypatch.setattr(get_settings(), "proxy_ssrf_allow_hosts", "*.corp.internal")
     assert (await clients.post("/tools", json=body)).status_code == 200
+
+
+# --- register items #4/#13 (typos logged), #5/#12 (allow-list use logged), #11, #14, #16 ---
+
+@pytest.mark.parametrize("addr", ["0.1.2.3", "192.0.2.5", "198.51.100.7", "203.0.113.9", "198.18.0.1",
+                                  "192.0.0.8", "192.88.99.1", "2001:db8::1", "100::1"])
+def test_call_time_special_purpose_ranges_blocked_even_on_match(fake_getaddrinfo, addr):
+    fake_getaddrinfo({"crawl.int.example.com": [addr]})
+    assert host_is_public("crawl.int.example.com", ALLOW) is False
+
+
+def test_parse_logs_dropped_entries(caplog):
+    with caplog.at_level("WARNING", logger="treg.infra.upstream.ssrf"):
+        assert parse_allow_hosts("*, ok.example, a*b.example") == ("ok.example",)
+    msgs = " ".join(r.getMessage() for r in caplog.records)
+    assert "'*'" in msgs and "'a*b.example'" in msgs and "ok.example" not in msgs
+
+
+def test_allow_list_use_is_logged(fake_getaddrinfo, caplog):
+    fake_getaddrinfo({"crawl.int.example.com": ["10.1.2.3"]})
+    with caplog.at_level("INFO", logger="treg.infra.upstream.ssrf"):
+        assert host_is_public("crawl.int.example.com", ALLOW) is True
+    assert any("allow-list" in r.getMessage() and "crawl.int.example.com" in r.getMessage() for r in caplog.records)
+
+
+def test_public_host_does_not_log_allow_list_use(fake_getaddrinfo, caplog):
+    fake_getaddrinfo({"crawl.int.example.com": ["93.184.216.34"]})
+    with caplog.at_level("INFO", logger="treg.infra.upstream.ssrf"):
+        assert host_is_public("crawl.int.example.com", ALLOW) is True
+    assert not caplog.records
+
+
+def test_nat64_block_pinned_to_stdlib_reserved_flag():
+    import ipaddress
+    # the NAT64 refusal relies on ip.is_reserved; if a Python release changes that, this fails first
+    assert ipaddress.ip_address("64:ff9b::a9fe:a9fe").is_reserved
+
+
+def test_webhook_checks_ignore_allow_list_by_default():
+    # webhook call sites pass no allow-list (health.py, signup.py, mcp_oauth.py): internal literals/suffixes stay refused
+    assert safe_webhook_url("https://10.0.0.5/") is False
+    assert safe_webhook_url("https://x.corp.internal/") is False
+    assert safe_webhook_url("https://[::ffff:10.0.0.5]/") is False
