@@ -54,13 +54,20 @@ def test_call_time_allowlisted_internal_ok(fake_getaddrinfo):
     assert host_is_public("crawl.int.example.com", ALLOW) is True
 
 
+@pytest.mark.parametrize("addr", ["10.1.2.3", "192.168.1.5", "100.64.1.1", "fd12::1"])
+def test_call_time_internal_ranges_ok_on_match(fake_getaddrinfo, addr):
+    fake_getaddrinfo({"crawl.int.example.com": [addr]})
+    assert host_is_public("crawl.int.example.com", ALLOW) is True
+
+
 def test_call_time_non_match_blocked(fake_getaddrinfo):
     fake_getaddrinfo({"evilint.example.com": ["10.1.2.3"]})
     assert host_is_public("evilint.example.com", ALLOW) is False
 
 
 @pytest.mark.parametrize("addr", ["169.254.169.254", "fe80::1", "127.0.0.1", "::1", "0.0.0.0",
-                                  "::ffff:169.254.169.254", "224.0.0.1"])
+                                  "::ffff:169.254.169.254", "224.0.0.1", "100.100.100.200",
+                                  "fd00:ec2::254", "192.0.0.192", "64:ff9b::a9fe:a9fe", "240.1.1.1"])
 def test_call_time_always_blocked_even_on_match(fake_getaddrinfo, addr):
     fake_getaddrinfo({"crawl.int.example.com": ["10.1.2.3", addr]})
     assert host_is_public("crawl.int.example.com", ALLOW) is False
@@ -85,3 +92,10 @@ async def test_registration_endpoint_ip_literal_never_allowed(clients, monkeypat
     assert (await clients.post("/tools", json=body)).status_code == 422
     monkeypatch.setattr(get_settings(), "proxy_ssrf_allow_hosts", "10.9.9.9")
     assert (await clients.post("/tools", json=body)).status_code == 422
+
+
+async def test_registration_endpoint_internal_suffix(clients, monkeypatch):
+    body = {"name": "int3", "base_url": "https://tool.corp.internal"}
+    assert (await clients.post("/tools", json=body)).status_code == 422
+    monkeypatch.setattr(get_settings(), "proxy_ssrf_allow_hosts", "*.corp.internal")
+    assert (await clients.post("/tools", json=body)).status_code == 200
