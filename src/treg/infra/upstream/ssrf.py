@@ -70,11 +70,18 @@ def host_allowed(host: str, allow_hosts: tuple[str, ...]) -> bool:
     return False
 
 
+# Known cloud-metadata endpoints that are not link-local: Alibaba, Oracle, AWS IPv6 (a ULA address).
+_METADATA_IPS = frozenset(ipaddress.ip_address(a) for a in ("100.100.100.200", "192.0.0.192", "fd00:ec2::254"))
+
+
 def _always_blocked(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
-    """Never reachable, even for an allow-listed host: cloud metadata / link-local, loopback, unspecified."""
+    """Never reachable, even for an allow-listed host: cloud metadata (link-local and the known
+    non-link-local endpoints), loopback, unspecified, multicast, and reserved space (which includes the
+    NAT64 prefix 64:ff9b::/96, a translation path to arbitrary IPv4 targets)."""
     if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped:
         ip = ip.ipv4_mapped
-    return ip.is_link_local or ip.is_loopback or ip.is_unspecified or ip.is_multicast
+    return (ip.is_link_local or ip.is_loopback or ip.is_unspecified or ip.is_multicast
+            or ip.is_reserved or ip in _METADATA_IPS)
 
 
 def safe_webhook_url(url: str | None, allow_hosts: tuple[str, ...] = (), *, fold_trailing_dot: bool = True) -> bool:
