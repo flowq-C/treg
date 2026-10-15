@@ -959,6 +959,11 @@ class Settings(BaseSettings):
     ssrf_lookup_threads: int = 8
     # A caller waiting longer than this for that lookup is refused, as an unresolvable host is.
     ssrf_lookup_timeout_s: float = Field(default=10.0, gt=0, allow_inf_nan=False)
+    # Operator allow-list for self-hosted installs whose tools live on internal DNS names. Comma-separated
+    # exact hostnames or `*.suffix` wildcards (`TREG_PROXY_SSRF_ALLOW_HOSTS=*.int.example.com`). A match skips
+    # the public-address requirement at registration and at call time; link-local/cloud-metadata, loopback and
+    # unspecified addresses stay refused. Empty (default) = behaviour unchanged.
+    proxy_ssrf_allow_hosts: str = ""
 
     # The archive's rollout switch (see treg/archive.py): "off" (default) | "shadow" (record +
     # learn from metered platform responses, serve nothing) | "serve" (shadow + answer eligible
@@ -1597,6 +1602,11 @@ class Settings(BaseSettings):
         `public_url`. The one test for both; `single_user_ok` and the dev tab marker rest on it."""
         host = (urlsplit(self.public_url).hostname or "").lower()
         return "sqlite" in self.database_url and host in ("localhost", "127.0.0.1", "0.0.0.0", "::1", "")
+
+    @property
+    def proxy_ssrf_allow_host_tuple(self) -> tuple[str, ...]:
+        from .infra.upstream.ssrf import parse_allow_hosts
+        return parse_allow_hosts(self.proxy_ssrf_allow_hosts)
 
     @property
     def platform_provider_set(self) -> frozenset[str]:

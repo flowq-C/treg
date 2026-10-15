@@ -19,7 +19,61 @@ def _is_public_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
     return ip.is_global and not ip.is_multicast and not ip.is_reserved
 
 
-def safe_webhook_url(url: str | None, *, fold_trailing_dot: bool = True) -> bool:
+def parse_allow_hosts(raw: str) -> tuple[str, ...]:
+    """Parse a comma-separated allow-list: exact hostnames or `*.suffix` wildcards. Malformed entries
+    (a bare `*`, a `*` elsewhere, an empty suffix) are dropped, never widened."""
+    out = []
+    for part in raw.split(","):
+        e = part.strip().lower().rstrip(".")
+        if not e:
+            continue
+        if e.startswith("*."):
+            if len(e) > 2 and "*" not in e[1:]:
+                out.append(e)
+        elif "*" not in e:
+            out.append(e)
+    return tuple(out)
+
+
+def _is_numeric_host(host: str) -> bool:
+    try:
+        ipaddress.ip_address(host)
+        return True
+    except ValueError:
+        pass
+    try:
+        socket.inet_aton(host)
+        return True
+    except (OSError, ValueError):
+        return False
+
+
+def host_allowed(host: str, allow_hosts: tuple[str, ...]) -> bool:
+    """True when `host` is a DNS name on the operator allow-list (exact, or a subdomain under `*.suffix`).
+    IP literals and numeric forms never match. The wildcard needs the dot, so `*.int.example` matches
+    `a.int.example` but neither `int.example` nor `evilint.example`."""
+    if not allow_hosts or not host:
+        return False
+    h = host.lower().rstrip(".")
+    if not h or _is_numeric_host(h):
+        return False
+    for entry in allow_hosts:
+        if entry.startswith("*."):
+            if h.endswith(entry[1:]) and len(h) > len(entry) - 1:
+                return True
+        elif h == entry:
+            return True
+    return False
+
+
+def _always_blocked(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    """Never reachable, even for an allow-listed host: cloud metadata / link-local, loopback, unspecified."""
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped:
+        ip = ip.ipv4_mapped
+    return ip.is_link_local or ip.is_loopback or ip.is_unspecified or ip.is_multicast
+
+
+def safe_webhook_url(url: str | None, allow_hosts: tuple[str, ...] = (), *, fold_trailing_dot: bool = True) -> bool:
     """Allow only globally routable unicast addresses for HTTP(S) webhook targets.
 
     DNS names are checked at call time; local names and non-public literals are refused here
@@ -36,6 +90,8 @@ def safe_webhook_url(url: str | None, *, fold_trailing_dot: bool = True) -> bool
     host = u.hostname.lower()
     if fold_trailing_dot:
         host = host.rstrip(".")
+    if host_allowed(host, allow_hosts):
+        return True  # operator allow-list; the call-time check still refuses metadata/loopback
     if host == "localhost" or host.endswith(".local") or host.endswith(".internal"):
         return False
     try:
@@ -51,22 +107,26 @@ def safe_webhook_url(url: str | None, *, fold_trailing_dot: bool = True) -> bool
     return _is_public_ip(ip)
 
 
-def host_is_public(host: str) -> bool:
+def host_is_public(host: str, allow_hosts: tuple[str, ...] = ()) -> bool:
     """Call-time SSRF guard: RESOLVE `host` and require every address to be public. Defeats DNS
     rebinding — a name that passed the registration check but now points at an internal IP. (A narrow
     resolve-vs-connect race remains; pinning the IP would need a custom transport.)"""
     if not host:
         return False
+    allowed = host_allowed(host, allow_hosts)
     try:
         infos = socket.getaddrinfo(host, None)
     except OSError:
         return False  # unresolvable → refuse rather than let httpx try
     for info in infos:
         try:
-            ip = ipaddress.ip_address(info[4][0])
+            ip = ipaddress.ip_address(info[4][0].split("%")[0])
         except ValueError:
             return False
-        if not _is_public_ip(ip):
+        if allowed:
+            if _always_blocked(ip):
+                return False
+        elif not _is_public_ip(ip):
             return False
     return True
 
