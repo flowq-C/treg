@@ -59,6 +59,10 @@ class OAuthProvider:
     scopes: dict[str, list[str]]  # capability -> the scopes that capability actually needs
     client_id_setting: str
     client_secret_setting: str
+    # Optional separate pair for CONNECTS. Empty = connects use the login pair above. Set only where
+    # the login client cannot serve a connect (Authentik's ID gets invalid_client at accounts.google.com).
+    connect_client_id_setting: str = ""
+    connect_client_secret_setting: str = ""
     # Which shelf this sits on in the marketplace. A flat list of eleven providers reads as a pile;
     # grouped, someone connecting a social account never scans past four analytics tools. It lives
     # here rather than in the dashboard so a new provider can't be left silently ungrouped — the
@@ -491,6 +495,8 @@ GOOGLE_SEARCH_CONSOLE = OAuthProvider(
     },
     client_id_setting="google_client_id",
     client_secret_setting="google_client_secret",
+    connect_client_id_setting="google_connect_client_id",
+    connect_client_secret_setting="google_connect_client_secret",
     category="SEO",
     summary=(
         "Which queries and pages bring you organic traffic, what's indexed, and how rankings move over time."
@@ -526,6 +532,8 @@ GOOGLE_ANALYTICS = OAuthProvider(
     scopes={"read": ["https://www.googleapis.com/auth/analytics.readonly"]},
     client_id_setting="google_client_id",
     client_secret_setting="google_client_secret",
+    connect_client_id_setting="google_connect_client_id",
+    connect_client_secret_setting="google_connect_client_secret",
     category="SEO",
     summary=(
         "Sessions, users, conversions and traffic sources — run any GA4 report your agent can describe."
@@ -585,6 +593,8 @@ GOOGLE_BUSINESS_PROFILE = OAuthProvider(
     scopes={"manage": ["https://www.googleapis.com/auth/business.manage"]},
     client_id_setting="google_client_id",
     client_secret_setting="google_client_secret",
+    connect_client_id_setting="google_connect_client_id",
+    connect_client_secret_setting="google_connect_client_secret",
     category="SEO",
     summary=(
         "Your listings, reviews and local posts. Read what customers are saying and reply as the business."
@@ -629,6 +639,8 @@ GOOGLE_TAG_MANAGER = OAuthProvider(
     },
     client_id_setting="google_client_id",
     client_secret_setting="google_client_secret",
+    connect_client_id_setting="google_connect_client_id",
+    connect_client_secret_setting="google_connect_client_secret",
     category="Advertising",
     summary=(
         "Audit tags, triggers and variables, prepare changes in a workspace, and publish a reviewed container version."
@@ -733,6 +745,8 @@ YOUTUBE = OAuthProvider(
     },
     client_id_setting="google_client_id",
     client_secret_setting="google_client_secret",
+    connect_client_id_setting="google_connect_client_id",
+    connect_client_secret_setting="google_connect_client_secret",
     category="Social media",
     summary=(
         "Channel, video and playlist data with view counts and statistics. Upload and manage videos too."
@@ -4027,8 +4041,13 @@ def credentials(provider: OAuthProvider) -> tuple[str, str]:
     """treg's own client id/secret for this provider. Raises if the deployment hasn't set them —
     a provider without credentials is listed as unconfigured rather than failing mid-consent."""
     s = get_settings()
-    client_id = getattr(s, provider.client_id_setting, "") or ""
-    client_secret = getattr(s, provider.client_secret_setting, "") or ""
+    client_id = client_secret = ""
+    if provider.connect_client_id_setting:
+        client_id = getattr(s, provider.connect_client_id_setting, "") or ""
+        client_secret = getattr(s, provider.connect_client_secret_setting, "") or ""
+    if not (client_id and client_secret):
+        client_id = getattr(s, provider.client_id_setting, "") or ""
+        client_secret = getattr(s, provider.client_secret_setting, "") or ""
     if not (client_id and client_secret):
         raise ValueError(
             f"{provider.service} is not configured on this server "
