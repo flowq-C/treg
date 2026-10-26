@@ -1353,6 +1353,11 @@ class Settings(BaseSettings):
     # its capability needs, so the two never share a consent screen.
     google_client_id: str = ""
     google_client_secret: str = ""
+    # Own Google client for registry CONNECTS (the five Google providers in oauth_providers.py). The
+    # login client above is an Authentik ID that accounts.google.com answers with invalid_client.
+    # Empty = connects fall back to the login pair (the old behaviour).
+    google_connect_client_id: str = ""
+    google_connect_client_secret: str = ""
     # Product analytics (dashboard onboarding + Try-it). Empty key = OFF, so self-hosted treg instances
     # send nothing — only a deployment that sets TREG_POSTHOG_KEY reports. The key is a PUBLIC posthog
     # ingestion key (safe to expose to the browser); host defaults to EU cloud.
