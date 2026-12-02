@@ -365,9 +365,10 @@ async def relay(
     from . import health
     if get_settings().proxy_ssrf_check:
         try:
+            allow = get_settings().proxy_ssrf_allow_host_tuple
             public = await health.host_is_public_async(
                 upstream_req.url.host,
-                lambda h: health.host_is_public(h, get_settings().proxy_ssrf_allow_host_tuple))
+                (lambda h: health.host_is_public(h, allow)) if allow else health.host_is_public)
         except AddressLookupTimedOut:
             raise GatewayFailed(
                 "ssrf_refused", status_code=502,
