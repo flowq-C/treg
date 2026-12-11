@@ -36,3 +36,41 @@ async def test_tool_pinned_reaches_allow_listed_internal_host(allow_listed_inter
     backend = ssrf._PinnedBackend(network, always=False)
     stream = await backend.connect_tcp("internal.test", 443, timeout=2.0)
     assert stream.address == "10.1.2.3"
+
+
+async def test_concurrent_lookups_keep_their_own_verdict(monkeypatch):
+    import asyncio
+    import time
+
+    def slow_resolve(host, port, *args, **kwargs):
+        time.sleep(0.2)
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("10.1.2.3", port or 0))]
+
+    monkeypatch.setattr(socket, "getaddrinfo", slow_resolve)
+    strict = ssrf.host_is_public
+    allowing = lambda h: ssrf.host_is_public(h, ("internal.test",))  # noqa: E731
+
+    verdicts = await asyncio.gather(
+        ssrf.host_is_public_async("internal.test", strict),
+        ssrf.host_is_public_async("internal.test", allowing))
+
+    assert verdicts == [False, True]
+    assert not ssrf._inflight
+
+
+async def test_concurrent_address_lookups_keep_their_own_allow_list(monkeypatch):
+    import asyncio
+    import time
+
+    def slow_resolve(host, port, *args, **kwargs):
+        time.sleep(0.2)
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("10.1.2.3", port or 0))]
+
+    monkeypatch.setattr(socket, "getaddrinfo", slow_resolve)
+
+    strict, allowing = await asyncio.gather(
+        ssrf.public_addresses_async("internal.test", ()),
+        ssrf.public_addresses_async("internal.test", ("internal.test",)))
+
+    assert strict == ()
+    assert allowing == ("10.1.2.3",)
