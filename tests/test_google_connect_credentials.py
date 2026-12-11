@@ -9,6 +9,7 @@ def _settings(**kw):
         google_client_id="LOGIN-ID", google_client_secret="LOGIN-SECRET",
         google_connect_client_id="", google_connect_client_secret="",
         google_ads_client_id="ADS-ID", google_ads_client_secret="ADS-SECRET",
+        oauth_host_apps={},  # upstream v1.1.1 reads this first in credentials(); empty keeps the pair order
     )
     base.update(kw)
     return SimpleNamespace(**base)
