@@ -276,7 +276,7 @@ class _PinnedBackend(httpcore.AsyncNetworkBackend):
             return await self._inner.connect_tcp(host, port, timeout, local_address, socket_options)
         try:
             with anyio.fail_after(timeout):
-                addresses = await public_addresses_async(host)
+                addresses = await public_addresses_async(host, () if self._always else None)
                 if not addresses:
                     raise httpcore.ConnectError("upstream host resolves to a non-public address")
                 return await self._first_to_connect(addresses, port, local_address, socket_options)
