@@ -208,12 +208,15 @@ async def host_is_public_async(host: str, check=None) -> bool:
     return await _shared_lookup(host, host, check or host_is_public)
 
 
-async def public_addresses_async(host: str, allow_hosts: tuple[str, ...] = ()) -> tuple[str, ...]:
+async def public_addresses_async(host: str, allow_hosts: tuple[str, ...] | None = None) -> tuple[str, ...]:
     """public_addresses off the event loop, sharing host_is_public_async's pool, timeout and
-    one-lookup-per-host rule. `allow_hosts` is the operator allow-list, so a pinned connection to
-    an allow-listed internal host dials the address the check accepted."""
+    one-lookup-per-host rule. `allow_hosts` defaults to the settings allow-list, so a pinned
+    connection to an allow-listed internal host dials the address the check accepted."""
     if not host:
         return ()
+    if allow_hosts is None:
+        from ...config import get_settings
+        allow_hosts = get_settings().proxy_ssrf_allow_host_tuple
     return await _shared_lookup(("addresses", host), host, lambda h: public_addresses(h, allow_hosts))
 
 
@@ -273,7 +276,7 @@ class _PinnedBackend(httpcore.AsyncNetworkBackend):
             return await self._inner.connect_tcp(host, port, timeout, local_address, socket_options)
         try:
             with anyio.fail_after(timeout):
-                addresses = await public_addresses_async(host, get_settings().proxy_ssrf_allow_host_tuple)
+                addresses = await public_addresses_async(host)
                 if not addresses:
                     raise httpcore.ConnectError("upstream host resolves to a non-public address")
                 return await self._first_to_connect(addresses, port, local_address, socket_options)
