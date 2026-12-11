@@ -66,10 +66,10 @@ async def test_a_timeout_is_not_remembered(resolver, monkeypatch):
     await _timed_out(ssrf.host_is_public_async("flaky.example"))
     gate.set()
     for _ in range(200):
-        if "flaky.example" not in ssrf._inflight:
+        if not _in_flight("flaky.example"):
             break
         await asyncio.sleep(0.01)
-    assert "flaky.example" not in ssrf._inflight
+    assert not _in_flight("flaky.example")
     assert await ssrf.host_is_public_async("flaky.example") is True
 
 
@@ -156,9 +156,13 @@ def counted_resolver(resolver, monkeypatch):
     return answers, slow, gate, resolved
 
 
+def _in_flight(host):
+    return any(key[1] == host for key in ssrf._inflight)
+
+
 async def _drain(host):
     for _ in range(300):
-        if host not in ssrf._inflight:
+        if not _in_flight(host):
             return
         await asyncio.sleep(0.01)
     raise AssertionError(f"{host} still in flight")
@@ -172,7 +176,7 @@ async def test_a_queued_lookup_nobody_waits_for_is_dropped(counted_resolver, one
     busy = asyncio.create_task(_timed_out(ssrf.host_is_public_async("busy.example")))
     await asyncio.sleep(0.02)
     await _timed_out(ssrf.host_is_public_async("queued.example"))
-    assert "queued.example" not in ssrf._inflight
+    assert not _in_flight("queued.example")
     gate.set()
     await busy
     await _drain("busy.example")

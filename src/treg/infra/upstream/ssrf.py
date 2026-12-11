@@ -198,14 +198,14 @@ def _lookup_executor() -> ThreadPoolExecutor:
 
 
 async def host_is_public_async(host: str, check=None) -> bool:
-    """host_is_public off the event loop, on a small dedicated pool. At most one lookup per host is in
-    flight; a caller arriving meanwhile awaits the same answer. No verdict is kept once it lands. A
-    caller that has waited `ssrf_lookup_timeout_s` gets AddressLookupTimedOut. A lookup still queued when its last
-    caller stops waiting is dropped; one already running cannot be interrupted and finishes on its
-    thread."""
+    """host_is_public off the event loop, on a small dedicated pool. At most one lookup per host and
+    check is in flight; a caller arriving meanwhile under the same check awaits the same answer. No
+    verdict is kept once it lands. A caller that has waited `ssrf_lookup_timeout_s` gets
+    AddressLookupTimedOut. A lookup still queued when its last caller stops waiting is dropped; one
+    already running cannot be interrupted and finishes on its thread."""
     if not host:
         return False
-    return await _shared_lookup(host, host, check or host_is_public)
+    return await _shared_lookup(("public", host, check), host, check or host_is_public)
 
 
 async def public_addresses_async(host: str, allow_hosts: tuple[str, ...] | None = None) -> tuple[str, ...]:
@@ -217,7 +217,7 @@ async def public_addresses_async(host: str, allow_hosts: tuple[str, ...] | None 
     if allow_hosts is None:
         from ...config import get_settings
         allow_hosts = get_settings().proxy_ssrf_allow_host_tuple
-    return await _shared_lookup(("addresses", host), host, lambda h: public_addresses(h, allow_hosts))
+    return await _shared_lookup(("addresses", host, tuple(allow_hosts)), host, lambda h: public_addresses(h, allow_hosts))
 
 
 async def _shared_lookup(key, host: str, resolve):
