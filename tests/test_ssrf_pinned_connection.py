@@ -167,7 +167,7 @@ class _Network(httpcore.AsyncNetworkBackend):
 def _pinned(monkeypatch, answers: dict[str, str]):
     from treg.infra.upstream import ssrf
 
-    async def accepted(host):
+    async def accepted(host, allow_hosts=None):
         return tuple(answers)
 
     monkeypatch.setattr(ssrf, "public_addresses_async", accepted)
