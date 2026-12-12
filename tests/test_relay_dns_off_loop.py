@@ -90,3 +90,11 @@ async def test_verdicts_are_unchanged(slow_lookup):
             await _relay("meta.example", client)
         assert caught.value.kind == "ssrf_refused"
         assert await _relay("ok.example", client) is not None
+
+
+async def test_concurrent_relay_checks_under_one_allow_list_share_one_lookup(slow_lookup, monkeypatch):
+    calls, _ = slow_lookup
+    monkeypatch.setattr(relay_module.get_settings(), "proxy_ssrf_allow_hosts", "internal.test")
+    async with httpx.AsyncClient(transport=httpx.MockTransport(lambda r: httpx.Response(200))) as client:
+        await asyncio.gather(*(_relay("shared.example", client) for _ in range(3)))
+    assert [host for host, _ in calls] == ["shared.example"]
