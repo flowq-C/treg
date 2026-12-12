@@ -205,6 +205,20 @@ async def test_one_waiter_timing_out_keeps_the_lookup_another_still_needs(
     assert resolved == ["busy.example", "shared.example"]
 
 
+async def test_default_check_and_host_is_public_share_one_lookup(counted_resolver, one_lookup_thread):
+    answers, slow, gate, resolved = counted_resolver
+    answers["same.example"] = ["8.8.8.8"]
+    slow.add("same.example")
+    first = asyncio.create_task(ssrf.host_is_public_async("same.example"))
+    await asyncio.sleep(0.02)
+    second = asyncio.create_task(ssrf.host_is_public_async("same.example", ssrf.host_is_public))
+    await asyncio.sleep(0.02)
+    gate.set()
+    assert await first is True
+    assert await second is True
+    assert resolved == ["same.example"]
+
+
 async def test_relay_names_a_lookup_timeout(monkeypatch):
     from treg.application.call.types import GatewayFailed
     from treg.infra.upstream import relay as relay_module

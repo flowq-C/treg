@@ -205,7 +205,8 @@ async def host_is_public_async(host: str, check=None) -> bool:
     already running cannot be interrupted and finishes on its thread."""
     if not host:
         return False
-    return await _shared_lookup(("public", host, check), host, check or host_is_public)
+    fn = check or host_is_public
+    return await _shared_lookup(("public", host, fn), host, fn)
 
 
 async def public_addresses_async(host: str, allow_hosts: tuple[str, ...] = ()) -> tuple[str, ...]:
