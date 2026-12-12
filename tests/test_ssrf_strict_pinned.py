@@ -74,3 +74,14 @@ async def test_concurrent_address_lookups_keep_their_own_allow_list(monkeypatch)
 
     assert strict == ()
     assert allowing == ("10.1.2.3",)
+
+
+async def test_address_lookup_without_an_allow_list_argument_is_strict(monkeypatch):
+    monkeypatch.setattr(get_settings(), "proxy_ssrf_allow_hosts", "internal.test")
+
+    def resolve(host, port, *args, **kwargs):
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("10.1.2.3", port or 0))]
+
+    monkeypatch.setattr(socket, "getaddrinfo", resolve)
+
+    assert await ssrf.public_addresses_async("internal.test") == ()

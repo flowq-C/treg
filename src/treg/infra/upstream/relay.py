@@ -54,6 +54,7 @@ already-loaded (api does the DB work).
 from __future__ import annotations
 
 import asyncio
+import functools
 import hashlib
 import hmac
 import inspect
@@ -92,6 +93,14 @@ _CONTROL = frozenset(
 )
 _TREG_PREFIX = "x-treg-"
 _DROP_REQUEST = _HOP_BY_HOP | _CONTROL
+
+
+@functools.lru_cache(maxsize=32)
+def _allow_checker(allow: tuple[str, ...]) -> Callable[[str], bool]:
+    """One stable checker per allow-list, so concurrent relay lookups under the same rule share a
+    single in-flight lookup (ssrf._shared_lookup keys on the checker)."""
+    from . import health
+    return lambda h: health.host_is_public(h, allow)
 
 
 def _is_dropped_request_header(name: str, extra: frozenset[str]) -> bool:
@@ -368,7 +377,7 @@ async def relay(
             allow = get_settings().proxy_ssrf_allow_host_tuple
             public = await health.host_is_public_async(
                 upstream_req.url.host,
-                (lambda h: health.host_is_public(h, allow)) if allow else health.host_is_public)
+                _allow_checker(allow) if allow else health.host_is_public)
         except AddressLookupTimedOut:
             raise GatewayFailed(
                 "ssrf_refused", status_code=502,
